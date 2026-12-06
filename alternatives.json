@@ -1,0 +1,156 @@
+{
+  "_readme": "General food ideas used by NutriScan Recommendations. These are NOT scanned or verified products. A rule applies when a product in the basket has the given 'concern' (sugar, fat, sodium, calorie, low_fibre) and its category is listed in 'categories' ('*' = any category). A category-specific rule wins over a '*' rule. Add or edit rules freely - no Python change is needed. Every rule needs a nutritional 'basis'.",
+  "rules": [
+    {
+      "id": "sweeteners-sugar",
+      "concern": "sugar",
+      "categories": [
+        "Sweeteners"
+      ],
+      "headline": "{products}: concentrated sources of sugar.",
+      "suggestions": [
+        "Use smaller amounts (for example 1 tsp instead of 1 tbsp) and measure rather than pour.",
+        "Sweeten with whole fruit such as banana or a couple of chopped dates, which also add fibre.",
+        "Warm spices such as cinnamon or cardamom make food taste sweeter with no added sugar."
+      ],
+      "basis": "Honey, jaggery and date syrups/powders are still free or concentrated sugars; WHO advises keeping free sugars below 10% of daily energy (about 50 g on a 2,000 kcal diet). Whole fruit supplies fibre that these do not."
+    },
+    {
+      "id": "spreads-sugar",
+      "concern": "sugar",
+      "categories": [
+        "Spreads"
+      ],
+      "headline": "{products}: a lot of sugar in every spoonful.",
+      "suggestions": [
+        "Choose a nut butter whose ingredient list is only nuts (and perhaps salt), with no added sugar.",
+        "Try mashed banana, or a thin scrape of a sweet spread on whole-wheat toast instead of a thick layer.",
+        "Roasted chana or peanut chutney is a savoury, protein-rich option."
+      ],
+      "basis": "Sweet spreads are typically more than 40% sugar by weight, whereas plain nut butters usually contain under 10 g sugar per 100 g."
+    },
+    {
+      "id": "any-sugar",
+      "concern": "sugar",
+      "categories": [
+        "*"
+      ],
+      "headline": "{products}: high in sugar.",
+      "suggestions": [
+        "Look for an unsweetened version of the same food and compare the 'sugars per 100 g' line.",
+        "Fresh fruit, plain curd with fruit, or a handful of unsalted nuts satisfy a sweet craving with more fibre and protein."
+      ],
+      "basis": "Lower free-sugar intake reduces calories without nutrients; whole foods add fibre and protein that slow digestion."
+    },
+    {
+      "id": "ghee-fat",
+      "concern": "fat",
+      "categories": [
+        "Ghee & Oils"
+      ],
+      "headline": "{products}: almost pure fat, much of it saturated.",
+      "suggestions": [
+        "Measure it: 1 tsp (about 5 g) is plenty for most dishes.",
+        "Alternate with oils higher in unsaturated fat such as groundnut, mustard or rice-bran oil for everyday cooking.",
+        "Use more tadka/spices and less fat to carry flavour."
+      ],
+      "basis": "Ghee is typically around two-thirds saturated fat; groundnut and mustard oils contain markedly less saturated fat per tablespoon, and guidelines advise keeping saturated fat below 10% of energy."
+    },
+    {
+      "id": "spreads-fat",
+      "concern": "fat",
+      "categories": [
+        "Spreads"
+      ],
+      "headline": "{products}: energy-dense, high-fat spreads.",
+      "suggestions": [
+        "Stick to a measured 1 tbsp serving rather than a thick layer.",
+        "Swap some servings for lower-fat spreads such as hummus or mashed avocado, or a savoury roasted chana spread."
+      ],
+      "basis": "Nut and chocolate spreads contain roughly 30-55 g fat per 100 g, whereas hummus is typically around 8-10 g per 100 g."
+    },
+    {
+      "id": "any-fat",
+      "concern": "fat",
+      "categories": [
+        "*"
+      ],
+      "headline": "{products}: high in fat.",
+      "suggestions": [
+        "Look for a version with less saturated fat per 100 g and keep portions small.",
+        "Baked, grilled or steamed alternatives usually carry far less fat than fried ones."
+      ],
+      "basis": "Fat has 9 kcal per gram versus 4 for protein and carbohydrate, so high-fat foods add calories quickly; saturated fat should stay below about 10% of energy."
+    },
+    {
+      "id": "snacks-sodium",
+      "concern": "sodium",
+      "categories": [
+        "Snacks",
+        "Biscuits",
+        "Noodles",
+        "Namkeen"
+      ],
+      "headline": "{products}: high in sodium.",
+      "suggestions": [
+        "Replace some of them with roasted chana, unsalted nuts or roasted makhana.",
+        "If you keep the packaged snack, pick a lower-sodium variant and share the pack."
+      ],
+      "basis": "WHO recommends under 2,000 mg sodium (about 5 g salt) per day; roasted chana and unsalted nuts are typically under 50 mg sodium per 100 g."
+    },
+    {
+      "id": "bakery-sodium",
+      "concern": "sodium",
+      "categories": [
+        "Bakery"
+      ],
+      "headline": "{products}: a noticeable source of sodium.",
+      "suggestions": [
+        "Compare brands and choose the loaf with the lowest 'sodium per 100 g'.",
+        "Home-made whole-wheat rotis or dosa use far less salt than most packaged bread."
+      ],
+      "basis": "Bread is one of the largest everyday sources of sodium because it is eaten often, even when each slice is only moderately salty."
+    },
+    {
+      "id": "any-sodium",
+      "concern": "sodium",
+      "categories": [
+        "*"
+      ],
+      "headline": "{products}: high in sodium.",
+      "suggestions": [
+        "Choose lower-sodium or unsalted versions and compare the 'sodium per 100 g' line.",
+        "Fresh or home-cooked food lets you control the salt."
+      ],
+      "basis": "WHO recommends under 2,000 mg of sodium a day; a single high-sodium item can use a large share of that."
+    },
+    {
+      "id": "bakery-fibre",
+      "concern": "low_fibre",
+      "categories": [
+        "Bakery",
+        "Cereals",
+        "Biscuits"
+      ],
+      "headline": "{products}: low in fibre.",
+      "suggestions": [
+        "Choose 100% whole-wheat, multigrain or millet-based versions with at least 5-6 g fibre per 100 g.",
+        "Check that 'whole wheat flour' is the first ingredient, not refined flour."
+      ],
+      "basis": "Whole grains retain bran and germ, which supply most of the fibre; many 'brown' products are mostly refined flour."
+    },
+    {
+      "id": "any-calorie",
+      "concern": "calorie",
+      "categories": [
+        "*"
+      ],
+      "headline": "{products}: very energy-dense.",
+      "suggestions": [
+        "Keep to the label serving size rather than the whole pack.",
+        "Balance them with water-rich, fibre-rich foods such as vegetables, fruit and dal."
+      ],
+      "basis": "Foods above roughly 350 kcal per 100 g supply a lot of energy in a small volume, which makes overeating easy."
+    }
+  ]
+}

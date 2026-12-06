@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>NutriScan | Smart Basket</title>
+<meta name="theme-color" content="#180A03">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;800;900&family=DM+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="{{ url_for('static', filename='basket/basketnew.css', v='orange2') }}">
+</head>
+<body class="basket-page" id="top">
+<div id="loadingBar" aria-hidden="true"><div class="progress"></div></div>
+
+<header class="topbar">
+    <div class="topbar-row">
+        <a class="back" href="/#scannerSection" aria-label="Back to the NutriScan scanner">
+            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span>Scanner</span>
+        </a>
+        <a class="brand" href="/basket" aria-label="NutriScan Smart Basket">
+            
+            <span class="brand-text"><span class="brand-name">NutriScanner</span><span class="brand-sub">Smart Basket</span></span>
+        </a>
+        <div class="search-wrap">
+        <div class="search">
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M16 16l4.5 4.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+            <input id="searchInput" type="search" placeholder="Search products, brands or categories" autocomplete="off" enterkeyhint="search" role="combobox" aria-label="Search products, brands or categories" aria-autocomplete="list" aria-controls="suggestions" aria-expanded="false">
+            <button id="searchSubmit" type="button" aria-label="Search products">Search</button>
+        </div>
+        <ul id="suggestions" role="listbox" aria-label="Suggested searches" hidden></ul>
+        </div>
+        <button class="basket-btn" id="openBasket" type="button" aria-label="Open basket" aria-haspopup="dialog">
+            <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M3 4h2.6l2.1 10.2a1.6 1.6 0 0 0 1.6 1.3h7.4a1.6 1.6 0 0 0 1.6-1.2L20 8H6.4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="10" cy="19.4" r="1.4" fill="currentColor"/><circle cx="17" cy="19.4" r="1.4" fill="currentColor"/></svg>
+            <span class="count" id="basketCount" aria-live="polite">0</span>
+        </button>
+    </div>
+    <nav class="chips" id="chips" aria-label="Product categories"></nav>
+</header>
+
+<main id="main">
+    <div id="notice" class="notice-stack" aria-live="polite"></div>
+
+    <!-- Browse and add products -->
+    <section id="shopView" aria-labelledby="shopTitle"><section class="basket-hero"><div class="basket-food" aria-hidden="true"><img src="/static/assets/images/basket.webp" alt="" class="basket-big" fetchpriority="high" decoding="async"><img src="/static/assets/images/fruit.webp" alt="" class="basket-fruit" fetchpriority="high" decoding="async"><img src="/static/assets/images/chips.webp" alt="" class="basket-chips" fetchpriority="high" decoding="async"></div><div class="basket-copy"><span class="sticker">THE SMART BASKET</span><h1>A BETTER BASKET.<br>A BETTER YOU.</h1><p>Small choices make a big difference. Build a smarter basket, one product at a time.</p><a class="brand-cta" href="#shopTitle">EXPLORE PRODUCTS <span aria-hidden="true">↓</span></a></div></section>
+        <div class="shop-head">
+            <span class="sticker">PICK &amp; COMPARE</span><h2 id="shopTitle">FRESH PICKS FOR<br>YOUR BASKET.</h2>
+            <p id="shopSub">Tap a product to view available photos and digital nutrition facts.</p>
+        </div>
+        <div class="shop-head">
+            <label for="offCountry">Product catalogue:</label>
+            <select id="offCountry" class="chip" aria-label="Open Food Facts catalogue region">
+                <option value="india">India</option>
+                <option value="world">Worldwide</option>
+            </select>
+            <p>Catalogue exclusively from <a href="https://world.openfoodfacts.org/" target="_blank" rel="noopener noreferrer">Open Food Facts</a> contributor data (<a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener noreferrer">ODbL</a>), product photos (<a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 3.0</a>). NutriScan uses digital nutrition facts when available, or reads the nutrition-label photo. Products with neither cannot be scored.</p>
+        </div>
+        <div id="grid" class="grid" aria-live="polite"></div>
+        <p id="emptyState" class="empty" hidden></p>
+        <div class="shop-head">
+            <p id="offStatus" role="status" aria-live="polite"></p>
+            <button class="btn ghost" id="offMore" type="button" hidden>Load more products</button>
+        </div>
+    </section>
+
+    <!-- Analysis progress and the final report -->
+    <section id="analysisView" hidden aria-labelledby="analysisTitle">
+        <div class="analysis-top">
+            <button class="btn ghost" id="backToShop" type="button">Continue shopping</button>
+        </div>
+        <h1 id="analysisTitle" class="sr-only">Basket analysis</h1>
+        <div id="progress" hidden></div>
+        <div id="report" hidden></div>
+    </section>
+</main><footer class="brand-footer" id="team"><img src="/static/assets/images/bakery.webp" alt="" class="footer-food left" loading="lazy" decoding="async"><img src="/static/assets/images/fruit.webp" alt="" class="footer-food right" loading="lazy" decoding="async"><div class="footer-inner"><span class="sticker">A LITTLE BETTER EVERY DAY</span><h2>GOOD FOOD.<br>BETTER CHOICES.<br>A HEALTHIER YOU.</h2><a class="brand-cta" href="/#scannerSection">Scan a product</a><div class="footer-links"><a href="#top">NutriScanner</a><a href="/#about">About</a><a href="/basket">Smart Basket</a><a href="/#dashboardSection">Nutrition dashboard</a></div>
+<section class="developer-credits" aria-labelledby="developerCreditsTitle">
+  <h3 id="developerCreditsTitle">DESIGNED &amp; DEVELOPED BY</h3>
+  <div class="developer-grid">
+    <div class="developer-profile">
+      <p class="developer-name">Anahita Singh</p>
+      <div class="developer-socials">
+        <a class="developer-social" href="https://www.instagram.com/anahitawho/" target="_blank" rel="noopener noreferrer" aria-label="Anahita Singh on Instagram (opens in a new tab)" title="Anahita Singh on Instagram (opens in a new tab)"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.7" r="1" fill="currentColor" stroke="none"/></svg></a>
+        <a class="developer-social" href="https://www.linkedin.com/in/anahita-singh-629883371/" target="_blank" rel="noopener noreferrer" aria-label="Anahita Singh on LinkedIn (opens in a new tab)" title="Anahita Singh on LinkedIn (opens in a new tab)"><svg viewBox="0 0 24 24" width="21" height="21" fill="currentColor" aria-hidden="true" focusable="false"><path d="M20.45 2H3.55C2.69 2 2 2.68 2 3.52v16.96c0 .84.69 1.52 1.55 1.52h16.9c.86 0 1.55-.68 1.55-1.52V3.52C22 2.68 21.31 2 20.45 2ZM7.94 19H4.97V9.45h2.97V19ZM6.46 8.14a1.72 1.72 0 1 1 0-3.44 1.72 1.72 0 0 1 0 3.44ZM19 19h-2.96v-4.64c0-1.11-.02-2.54-1.55-2.54-1.55 0-1.79 1.21-1.79 2.46V19H9.74V9.45h2.84v1.31h.04a3.11 3.11 0 0 1 2.8-1.54c3 0 3.58 1.98 3.58 4.55V19Z"/></svg></a>
+      </div>
+    </div>
+    <div class="developer-profile">
+      <p class="developer-name">Aryan Dutta Purkayastha</p>
+      <div class="developer-socials">
+        <a class="developer-social" href="https://www.instagram.com/ary4.nn_/" target="_blank" rel="noopener noreferrer" aria-label="Aryan Dutta Purkayastha on Instagram (opens in a new tab)" title="Aryan Dutta Purkayastha on Instagram (opens in a new tab)"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.7" r="1" fill="currentColor" stroke="none"/></svg></a>
+        <a class="developer-social" href="https://www.linkedin.com/in/aryan-dutta/" target="_blank" rel="noopener noreferrer" aria-label="Aryan Dutta Purkayastha on LinkedIn (opens in a new tab)" title="Aryan Dutta Purkayastha on LinkedIn (opens in a new tab)"><svg viewBox="0 0 24 24" width="21" height="21" fill="currentColor" aria-hidden="true" focusable="false"><path d="M20.45 2H3.55C2.69 2 2 2.68 2 3.52v16.96c0 .84.69 1.52 1.55 1.52h16.9c.86 0 1.55-.68 1.55-1.52V3.52C22 2.68 21.31 2 20.45 2ZM7.94 19H4.97V9.45h2.97V19ZM6.46 8.14a1.72 1.72 0 1 1 0-3.44 1.72 1.72 0 0 1 0 3.44ZM19 19h-2.96v-4.64c0-1.11-.02-2.54-1.55-2.54-1.55 0-1.79 1.21-1.79 2.46V19H9.74V9.45h2.84v1.31h.04a3.11 3.11 0 0 1 2.8-1.54c3 0 3.58 1.98 3.58 4.55V19Z"/></svg></a>
+      </div>
+    </div>
+  </div>
+</section>
+</div></footer>
+
+<!-- Basket drawer -->
+<div id="scrim" class="scrim" hidden></div>
+<aside id="drawer" class="drawer" role="dialog" aria-modal="true" aria-labelledby="drawerTitle" aria-hidden="true" tabindex="-1">
+    <div class="drawer-head">
+        <h2 id="drawerTitle">Your basket</h2>
+        <button class="icon-btn" id="closeDrawer" type="button" aria-label="Close basket">
+            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
+        </button>
+    </div>
+    <div id="drawerBody" class="drawer-body"></div>
+    <div class="drawer-foot">
+        <p id="drawerSummary" class="drawer-summary"></p>
+        <button class="btn primary block" id="analyseBtn" type="button" disabled>Analyse My Basket</button>
+        <div class="drawer-actions">
+            <button class="btn ghost" id="continueBtn" type="button">Continue shopping</button>
+            <button class="btn ghost danger" id="clearBtn" type="button">Clear basket</button>
+        </div>
+    </div>
+</aside>
+
+<!-- Product viewer: Front, Back, Nutrition label -->
+<div id="viewer" class="viewer" role="dialog" aria-modal="true" aria-labelledby="viewerTitle" aria-hidden="true" hidden>
+    <div class="viewer-card">
+        <button class="icon-btn viewer-close" id="viewerClose" type="button" aria-label="Close product photos">
+            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
+        </button>
+        <div class="viewer-stage">
+            <button class="arrow prev" id="vPrev" type="button" aria-label="Previous photo">
+                <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <div class="slides" id="slides" tabindex="0" aria-label="Product photos. Swipe or use the arrow keys."></div>
+            <button class="arrow next" id="vNext" type="button" aria-label="Next photo">
+                <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+        </div>
+        <div class="viewer-tabs" id="vTabs" role="tablist" aria-label="Photo"></div>
+        <div class="viewer-info">
+            <div>
+                <h2 id="viewerTitle"></h2>
+                <p id="viewerMeta"></p>
+                <p id="viewerSource" hidden><a id="viewerSourceLink" target="_blank" rel="noopener noreferrer">Open Food Facts product &amp; photo credits</a></p>
+            </div>
+            <div id="viewerCtl" class="ctl"></div>
+        </div>
+        <details class="how" id="viewerDigital" hidden>
+            <summary>Digital nutrition facts (Open Food Facts)</summary>
+            <div class="inner" id="viewerDigitalTable"></div>
+        </details>
+    </div>
+</div>
+
+<!-- Mobile bottom bar -->
+<div id="mobileBar" class="mobile-bar" hidden>
+    <span id="mobileBarText"></span>
+    <button class="btn light" id="mobileBarBtn" type="button">View basket</button>
+</div>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<noscript><p class="noscript">The Smart Basket needs JavaScript to run.</p></noscript>
+<script src="{{ url_for('static', filename='basket/basket.js', v='catalogue-swr1') }}" defer></script>
+</body>
+</html>

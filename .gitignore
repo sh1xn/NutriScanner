@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+basket_cache/
+detect_debug/
+.env
+.venv/
+venv/
+.vercel/
