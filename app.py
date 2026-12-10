@@ -2472,6 +2472,228 @@ def scan():
         })
 
 
+# ---- Swiggy MCP OAuth 2.1 / PKCE (independent of scanner and basket) ----
+# Production callback must be registered exactly with Swiggy. Redis keeps
+# one-time OAuth state and bearer tokens server-side across Vercel instances.
+import hashlib as _oauth_hashlib
+import secrets as _oauth_secrets
+from urllib.parse import urlencode as _oauth_urlencode, urlsplit as _oauth_urlsplit
+from flask import redirect as _oauth_redirect, make_response as _oauth_make_response
+
+_SWIGGY_AUTH_BASE = "https://mcp.swiggy.com"
+_SWIGGY_REDIRECT_URI = "https://nutriscanner-sigma.vercel.app/auth/callback"
+_SWIGGY_STATE_COOKIE = "__Host-nutri_swiggy_state"
+_SWIGGY_SESSION_COOKIE = "__Host-nutri_swiggy_session"
+_SWIGGY_STATE_TTL = 600
+_SWIGGY_KEY_PREFIX = "nutriscanner:swiggy:production:v1:"
+
+
+class _SwiggyAuthError(Exception):
+    pass
+
+
+def _swiggy_redis(*command):
+    """Upstash Redis REST, no additional Python dependencies required."""
+    url = os.environ.get("UPSTASH_REDIS_REST_URL", "").strip().rstrip("/")
+    token = os.environ.get("UPSTASH_REDIS_REST_TOKEN", "").strip()
+    if not url or not token:
+        raise _SwiggyAuthError("Swiggy authentication storage is not configured.")
+    parsed = _oauth_urlsplit(url)
+    if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
+        raise _SwiggyAuthError("Swiggy authentication storage URL is invalid.")
+    try:
+        response = requests.post(url, json=list(command),
+                                 headers={"Authorization": "Bearer " + token},
+                                 timeout=8, allow_redirects=False)
+        if response.status_code != 200:
+            raise ValueError("Redis response failed")
+        data = response.json()
+        if not isinstance(data, dict) or "error" in data or "result" not in data:
+            raise ValueError("Redis command failed")
+        return data["result"]
+    except (requests.RequestException, ValueError, TypeError):
+        # Do not log credentials, command bodies or OAuth tokens.
+        raise _SwiggyAuthError("Swiggy authentication storage is temporarily unavailable.") from None
+
+
+def _swiggy_post(path, payload):
+    try:
+        response = requests.post(_SWIGGY_AUTH_BASE + path, json=payload,
+                                 headers={"Accept": "application/json"},
+                                 timeout=12, allow_redirects=False)
+        if not 200 <= response.status_code < 300:
+            raise ValueError("Swiggy request failed")
+        data = response.json()
+        if not isinstance(data, dict) or data.get("error"):
+            raise ValueError("Swiggy returned an error")
+        return data
+    except (requests.RequestException, ValueError, TypeError):
+        raise _SwiggyAuthError("Swiggy rejected or could not complete the authentication request. Check redirect approval and try again.") from None
+
+
+def _swiggy_client_id():
+    # Optional: reuse an already registered public client ID.
+    configured = os.environ.get("SWIGGY_CLIENT_ID", "").strip()
+    if configured:
+        return configured
+    key = _SWIGGY_KEY_PREFIX + "client_id"
+    saved = _swiggy_redis("GET", key)
+    if isinstance(saved, str) and saved:
+        return saved
+    data = _swiggy_post("/auth/register", {
+        "client_name": "NutriScanner",
+        "redirect_uris": [_SWIGGY_REDIRECT_URI],
+        "grant_types": ["authorization_code", "refresh_token"],
+        "response_types": ["code"],
+        "token_endpoint_auth_method": "none",
+    })
+    client_id = data.get("client_id")
+    if not isinstance(client_id, str) or not client_id:
+        raise _SwiggyAuthError("Swiggy did not return a public client ID.")
+    if data.get("token_endpoint_auth_method", "none") != "none" or data.get("client_secret"):
+        raise _SwiggyAuthError("Swiggy returned a confidential client; this public-client flow needs different configuration.")
+    # Retain one registration across serverless invocations.
+    _swiggy_redis("SET", key, client_id, "NX")
+    saved = _swiggy_redis("GET", key)
+    if not isinstance(saved, str) or not saved:
+        raise _SwiggyAuthError("Could not save the Swiggy client registration.")
+    return saved
+
+
+def _swiggy_response(body, status=200, clear_state=False):
+    response = _oauth_make_response(jsonify(body), status)
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    if clear_state:
+        response.delete_cookie(_SWIGGY_STATE_COOKIE, path="/", secure=True,
+                               httponly=True, samesite="Lax")
+    return response
+
+
+def _swiggy_valid_id(value):
+    return isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_-]{43}", value) is not None
+
+
+def _swiggy_read_session():
+    """Internal helper for future MCP calls; never returns tokens to the browser."""
+    session_id = request.cookies.get(_SWIGGY_SESSION_COOKIE)
+    if not _swiggy_valid_id(session_id):
+        return None
+    raw = _swiggy_redis("GET", _SWIGGY_KEY_PREFIX + "session:" + session_id)
+    if not raw:
+        return None
+    try:
+        data = json.loads(raw)
+        if not isinstance(data, dict) or not isinstance(data.get("access_token"), str):
+            return None
+        if float(data.get("expires_at", 0)) <= time.time():
+            return None
+        return data
+    except (ValueError, TypeError, OverflowError):
+        return None
+
+
+@app.route("/auth/swiggy", methods=["GET"])
+def swiggy_auth_start():
+    """Open this URL to connect a Swiggy account via Swiggy's consent UI."""
+    try:
+        client_id = _swiggy_client_id()
+        state = _oauth_secrets.token_urlsafe(32)
+        verifier = _oauth_secrets.token_urlsafe(48)
+        challenge = base64.urlsafe_b64encode(
+            _oauth_hashlib.sha256(verifier.encode("ascii")).digest()
+        ).decode("ascii").rstrip("=")
+        _swiggy_redis("SET", _SWIGGY_KEY_PREFIX + "state:" + state,
+                      verifier, "EX", _SWIGGY_STATE_TTL)
+        params = {
+            "response_type": "code", "client_id": client_id,
+            "redirect_uri": _SWIGGY_REDIRECT_URI,
+            "code_challenge": challenge, "code_challenge_method": "S256",
+            "state": state, "scope": "mcp:tools",
+        }
+        response = _oauth_redirect(_SWIGGY_AUTH_BASE + "/auth/authorize?" + _oauth_urlencode(params))
+        response.set_cookie(_SWIGGY_STATE_COOKIE, state, max_age=_SWIGGY_STATE_TTL,
+                            secure=True, httponly=True, samesite="Lax", path="/")
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        return response
+    except _SwiggyAuthError as exc:
+        return _swiggy_response({"connected": False, "error": str(exc)}, 503)
+
+
+@app.route("/auth/callback", methods=["GET"])
+def swiggy_auth_callback():
+    """Registered production redirect URI for the Swiggy OAuth flow."""
+    state = request.args.get("state", "")
+    cookie_state = request.cookies.get(_SWIGGY_STATE_COOKIE, "")
+    code = request.args.get("code", "")
+    if not state and not code and not request.args.get("error"):
+        return _swiggy_response({
+            "connected": False,
+            "message": "NutriScanner Swiggy callback is active. Start authentication at /auth/swiggy.",
+        }, 400)
+    if (len(request.args.getlist("state")) != 1 or
+            not _swiggy_valid_id(state) or not _swiggy_valid_id(cookie_state) or
+            not _oauth_secrets.compare_digest(state, cookie_state)):
+        return _swiggy_response({"connected": False, "error": "Invalid OAuth state. Start authentication again."}, 400)
+    try:
+        # GETDEL atomically consumes state; replayed callbacks cannot exchange again.
+        verifier = _swiggy_redis("GETDEL", _SWIGGY_KEY_PREFIX + "state:" + state)
+        if not isinstance(verifier, str) or not verifier:
+            return _swiggy_response({"connected": False, "error": "Authentication expired or was already used. Start again."}, 400, True)
+        if request.args.get("error"):
+            return _swiggy_response({"connected": False, "error": "Swiggy authentication was denied or cancelled."}, 400, True)
+        if len(request.args.getlist("code")) != 1 or not code or len(code) > 4096:
+            return _swiggy_response({"connected": False, "error": "Missing or invalid authorization code."}, 400, True)
+        data = _swiggy_post("/auth/token", {
+            "grant_type": "authorization_code", "code": code,
+            "code_verifier": verifier, "redirect_uri": _SWIGGY_REDIRECT_URI,
+        })
+        access_token = data.get("access_token")
+        try:
+            ttl = int(data.get("expires_in", 0))
+        except (TypeError, ValueError, OverflowError):
+            ttl = 0
+        if (not isinstance(access_token, str) or not access_token or
+                str(data.get("token_type", "")).lower() != "bearer" or ttl <= 0):
+            raise _SwiggyAuthError("Swiggy returned an invalid token response.")
+        ttl = min(ttl, 30 * 24 * 60 * 60)
+        session_id = _oauth_secrets.token_urlsafe(32)
+        record = {"access_token": access_token,
+                  "refresh_token": data.get("refresh_token"),
+                  "expires_at": time.time() + ttl}
+        _swiggy_redis("SET", _SWIGGY_KEY_PREFIX + "session:" + session_id,
+                      json.dumps(record), "EX", ttl)
+        old_id = request.cookies.get(_SWIGGY_SESSION_COOKIE)
+        if _swiggy_valid_id(old_id):
+            _swiggy_redis("DEL", _SWIGGY_KEY_PREFIX + "session:" + old_id)
+        # Strip authorization code and state from the visible URL.
+        response = _oauth_redirect("/auth/swiggy/status", code=303)
+        response.set_cookie(_SWIGGY_SESSION_COOKIE, session_id, max_age=ttl,
+                            secure=True, httponly=True, samesite="Lax", path="/")
+        response.delete_cookie(_SWIGGY_STATE_COOKIE, path="/", secure=True,
+                               httponly=True, samesite="Lax")
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        return response
+    except _SwiggyAuthError as exc:
+        return _swiggy_response({"connected": False, "error": str(exc)}, 503, True)
+
+
+@app.route("/auth/swiggy/status", methods=["GET"])
+def swiggy_auth_status():
+    """Reports local token availability, not live MCP access or token validity."""
+    try:
+        connected = _swiggy_read_session() is not None
+        return _swiggy_response({
+            "connected": connected,
+            "message": ("Swiggy authentication completed. You can return to NutriScanner."
+                        if connected else "No active Swiggy authentication session."),
+        })
+    except _SwiggyAuthError as exc:
+        return _swiggy_response({"connected": False, "error": str(exc)}, 503)
+
+
 # ---- NutriScan Smart Basket (separate module; reuses run_ocr / analyze_with_groq above) ----
 import sys as _sys
 import smart_basket
