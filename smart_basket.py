@@ -446,7 +446,17 @@ def api_analyse_product():
     if not product:
         return _bad("Unknown product.", 404)
     result = analyse_product(product, force=bool(data.get("force")))
-    return jsonify(_decorate(result, product))
+    out = _decorate(result, product)
+    if result.get("status") == "ok":
+        # Explicit individual analysis requests only; aggregate report does not save duplicates.
+        from nutri_accounts import save_scan
+        saved = {**out, "product_name": out.get("name"), "category": out.get("classification"),
+                 "nutrition": {"size": (out.get("serving") or {}).get("grams"),
+                     "unit": "ml" if out.get("nutrition_volume") else "g",
+                     "items": [n for n in out.get("nutrients", []) if n.get("found")],
+                     "warnings": out.get("warnings", [])}}
+        out["history_id"] = save_scan(saved)
+    return jsonify(out)
 
 
 @bp.route("/api/basket/analyse", methods=["POST"])

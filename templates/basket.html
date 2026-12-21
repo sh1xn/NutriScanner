@@ -10,10 +10,12 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;800;900&family=DM+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="{{ url_for('static', filename='basket/basketnew.css', v='orange2') }}">
+<link rel="stylesheet" href="/static/nutri_upgrade.css"><script src="/static/nutri_upgrade.js" defer></script>
 </head>
 <body class="basket-page" id="top">
 <div id="loadingBar" aria-hidden="true"><div class="progress"></div></div>
 
+{% include 'nutri_nav.html' %}
 <header class="topbar">
     <div class="topbar-row">
         <a class="back" href="/#scannerSection" aria-label="Back to the NutriScan scanner">
@@ -44,10 +46,10 @@
     <div id="notice" class="notice-stack" aria-live="polite"></div>
 
     <!-- Browse and add products -->
-    <section id="shopView" aria-labelledby="shopTitle"><section class="basket-hero"><div class="basket-food" aria-hidden="true"><img src="/static/assets/images/basket.webp" alt="" class="basket-big" fetchpriority="high" decoding="async"><img src="/static/assets/images/fruit.webp" alt="" class="basket-fruit" fetchpriority="high" decoding="async"><img src="/static/assets/images/chips.webp" alt="" class="basket-chips" fetchpriority="high" decoding="async"></div><div class="basket-copy"><span class="sticker">THE SMART BASKET</span><h1>A BETTER BASKET.<br>A BETTER YOU.</h1><p>Small choices make a big difference. Build a smarter basket, one product at a time.</p><a class="brand-cta" href="#shopTitle">EXPLORE PRODUCTS <span aria-hidden="true">↓</span></a></div></section>
+    <section id="shopView" aria-labelledby="shopTitle"><section class="basket-hero"><div class="basket-food" aria-hidden="true"><img src="/static/assets/images/basket.webp" alt="" class="basket-big" fetchpriority="high" decoding="async"><img src="/static/assets/images/fruit.webp" alt="" class="basket-fruit" fetchpriority="high" decoding="async"><img src="/static/assets/images/chips.webp" alt="" class="basket-chips" fetchpriority="high" decoding="async"></div><div class="basket-copy"><span class="sticker">THE SMART BASKET</span><h1>A BETTER BASKET.<br>A BETTER YOU.</h1><p>Build a smarter basket.</p><a class="brand-cta" href="#shopTitle">EXPLORE PRODUCTS <span aria-hidden="true">↓</span></a></div></section>
         <div class="shop-head">
-            <span class="sticker">PICK &amp; COMPARE</span><h2 id="shopTitle">FRESH PICKS FOR<br>YOUR BASKET.</h2>
-            <p id="shopSub">Tap a product to view available photos and digital nutrition facts.</p>
+            <span class="sticker">PICK &amp; COMPARE</span><h2 id="shopTitle">Explore products</h2>
+            <p id="shopSub">Browse products and nutrition.</p>
         </div>
         <div class="shop-head">
             <label for="offCountry">Product catalogue:</label>

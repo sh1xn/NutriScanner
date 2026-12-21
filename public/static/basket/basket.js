@@ -7,8 +7,10 @@
         status: '/api/basket/status',
         one: '/api/basket/analyse-product', all: '/api/basket/analyse'
     };
-    var KEY = 'nutriscan.basket.v1';
-    var OFF_KEY = 'nutriscan.basket.off-products.v1';
+    var scope = document.querySelector('meta[name="ns-account-scope"]');
+    var suffix = scope && scope.content ? '.' + scope.content : '';
+    var KEY = 'nutriscan.basket.v1' + suffix;
+    var OFF_KEY = 'nutriscan.basket.off-products.v1' + suffix;
     var OFF_CATS = ['Bakery','Sweeteners','Ghee & Oils','Dairy','Spreads','Snacks','Biscuits','Noodles','Namkeen','Cereals','Beverages','Chocolate','Frozen Foods','Pasta','Sauces'];
     var remote = { products: [], page: 0, more: false, loading: false, token: 0, country: 'india', retry: false, controller: null, timer: null, key: null, retryTimer: null };
     var MAXQ = 20;
@@ -514,6 +516,13 @@
             d.rows.map(function (r) { return '<tr><td>' + esc(r.label) + '</td><td>' + esc(r.per100) + ' ' + esc(r.unit) + '</td></tr>'; }).join('') +
             '</tbody></table></div>' + (d.serving_size ? '<p>Serving size: ' + esc(d.serving_size) + '</p>' : '') +
             (d.sodium_from_salt ? '<p>Sodium estimated from salt.</p>' : '') : '';
+        if (d && window.NutriServing) {
+            var original = $('#viewerDigitalTable'); var details = document.createElement('details'); details.className='ns-disclosure';
+            var summary = document.createElement('summary'); summary.textContent='Original nutrition table'; details.append(summary);
+            while(original.firstChild) details.append(original.firstChild); original.append(details);
+            var holder=document.createElement('div'); original.prepend(holder);
+            NutriServing.render(holder,{size:d.serving_quantity,unit:d.volume?'ml':'g',items:d.rows.map(function(r){return Object.assign({},r,{per_serving:d.serving_quantity?r.per100*d.serving_quantity/100:null});}),warnings:[]});
+        }
         $('#slides').innerHTML = ROLES.map(function (role, i) {
             var preview = p.images[role];
             var src = role === 'nutrition' && p.nutrition_full ? p.nutrition_full : preview;
@@ -558,6 +567,7 @@
     /* ---------- views ---------- */
     function showView(v) {
         state.view = v;
+        document.body.classList.toggle('ns-analysis-mode', v === 'analysis');
         $('#shopView').hidden = v !== 'shop'; $('#analysisView').hidden = v !== 'analysis';
         $('#chips').hidden = v !== 'shop';
         document.querySelector('.search-wrap').style.visibility = v === 'shop' ? 'visible' : 'hidden'; if (v !== 'shop') { closeSuggestions(); cancelRemote(); }
@@ -586,7 +596,7 @@
     }
     function analyseOne(id, force) {
         var job = state.run.jobs[id]; job.status = 'reading'; renderProgress();
-        return api(API.one, { method: 'POST', body: JSON.stringify({ product_id: id, force: !!force }) }, 360000).then(function (r) {
+        return api(API.one, { method: 'POST', headers:Object.assign({'Content-Type':'application/json'},window.NutriAccount?NutriAccount.headers():{}), body: JSON.stringify({ product_id: id, force: !!force }) }, 360000).then(function (r) {
             job.status = r.status === 'ok' ? 'done' : 'failed';
             job.note = r.status === 'ok' ? (r.cached ? 'Saved analysis used' : (r.source === 'off_digital' ? 'Digital nutrition read' : 'Label photo read')) : (r.error || 'This label could not be read');
         }).catch(function (e) { job.status = 'failed'; job.note = e.message; })
@@ -613,6 +623,7 @@
             state.analysis = data;
             $('#progress').hidden = true;
             var rep = $('#report'); rep.hidden = false; rep.innerHTML = reportHtml(data);
+            rep.querySelectorAll("[data-ns-nutrition]").forEach(function(node,i){var p=data.products[i]; if(!p||!window.NutriServing)return; NutriServing.render(node,{size:p.serving&&p.serving.grams,unit:p.nutrition_volume?"ml":"g",items:(p.nutrients||[]).filter(function(n){return n.found;}),warnings:[]});});
             animateRings();
             window.scrollTo({ top: keepScroll ? y : 0, behavior: 'auto' });
         });
@@ -626,7 +637,7 @@
     function retryProduct(id, btn) {
         if (btn) { btn.disabled = true; btn.textContent = 'Retrying\u2026'; }
         setLoading(true);
-        api(API.one, { method: 'POST', body: JSON.stringify({ product_id: id, force: true }) }, 360000)
+        api(API.one, { method: 'POST', headers:Object.assign({'Content-Type':'application/json'},window.NutriAccount?NutriAccount.headers():{}), body: JSON.stringify({ product_id: id, force: true }) }, 360000)
             .catch(function () { /* the report below shows the current state */ })
             .then(function () { return buildReport(true); })
             .catch(fatalAnalysisError)
@@ -637,7 +648,7 @@
         setLoading(true);
         var chain = Promise.resolve();
         ids.forEach(function (id) {
-            chain = chain.then(function () { return api(API.one, { method: 'POST', body: JSON.stringify({ product_id: id, force: true }) }, 360000).catch(function () {}); });
+            chain = chain.then(function () { return api(API.one, { method: 'POST', headers:Object.assign({'Content-Type':'application/json'},window.NutriAccount?NutriAccount.headers():{}), body: JSON.stringify({ product_id: id, force: true }) }, 360000).catch(function () {}); });
         });
         chain.then(function () { return buildReport(true); }).catch(fatalAnalysisError).then(function () { setLoading(false); });
     }
@@ -647,54 +658,54 @@
     function heroTone(score) { for (var i = 0; i < HERO_TONE.length; i++) if (score >= HERO_TONE[i][0]) return HERO_TONE[i][1]; return '#fff'; }
     function ratioClass(key, pct) { return key === 'protein' || key === 'fibre' ? 'benefit' : ('limit' + (pct > 100 ? ' hot' : pct > 60 ? ' warm' : '')); }
 
-    function heroHtml(b, summary) {
+    // Presentation only: use existing backend ratios and review findings.
+    function basketInsights(b, review) {
+        if (!b.available) return [];
+        var ratios=b.classification.ratios || {}, pooled=b.breakdown.pooled_per100 || {}, out=[];
+        [['sugar','Sugar','g'],['fat','Fat / sat. fat','g'],['sodium','Sodium','mg']].forEach(function(d){
+            var r=ratios[d[0]];
+            if (r == null) return;
+            var tone=r>=0.6?'warn':r<=0.4?'good':'neutral';
+            var label=r>=1?'High':r>=0.6?'Near high':r<=0.4?'Low':'Moderate';
+            var value=d[0]==='fat' ? [pooled.fat!=null?fmt(pooled.fat)+' g fat':null,pooled.satfat!=null?fmt(pooled.satfat)+' g sat.':null].filter(Boolean).join(' · ') : fmt(pooled[d[0]])+' '+d[2];
+            out.push({name:d[1],status:label,tone:tone,value:value,bar:Math.min(100,r*100),priority:r>=1?0:r>=0.6?1:r<=0.4?3:4,short:label==='High'||label==='Near high'?'Watch '+d[1].toLowerCase():label==='Low'?'Low '+d[1].toLowerCase():'Moderate '+d[1].toLowerCase()});
+        });
+        var f=(b.totals_covered||{}).fibre ? pooled.fibre : null;
+        out.push({name:'Fibre',status:f==null?'Not confirmed':f<3?'Low':'Good',tone:f==null?'neutral':f<3?'warn':'good',value:f==null?'Not confirmed':fmt(f)+' g'+((b.totals_covered.fibre||0)<(b.breakdown.weights||[]).length?' · partial data':''),bar:f==null?null:Math.min(100,f/3*100),priority:f==null?2:f<3?1:3,short:f==null?'Fibre data missing':f<3?'Add fibre':'Good fibre'});
+        return out.sort(function(a,b){return a.priority-b.priority;});
+    }
+    function heroHtml(b, summary, review) {
         if (!b.available) {
-            var failed = summary.failed_ids.length;
-            return '<section class="hero none" aria-labelledby="heroT"><h2 id="heroT">Your basket health score</h2>' +
-                '<div><p class="hero-band">No basket score yet</p></div><p class="hero-reason">' + esc(b.reason) + '</p>' +
-                '<div class="hero-flags">' + (failed ? '<button class="btn primary small" type="button" data-act="retry-failed">Retry ' + plural(failed, 'failed item', 'failed items') + '</button>' : '') + '</div></section>';
+            var failed=summary.failed_ids.length;
+            return '<section class="hero none" aria-labelledby="heroT"><h2 id="heroT">Basket health score</h2><p class="hero-band">No basket score yet</p><p>'+esc(b.reason)+'</p>'+(failed?'<button class="btn primary small" type="button" data-act="retry-failed">Retry '+plural(failed,'failed item','failed items')+'</button>':'')+'</section>';
         }
-        var tone = heroTone(b.score), flags = [];
-        flags.push('<span class="flag">Reliability: ' + esc(b.reliability) + '</span>');
-        if (b.provisional) flags.push('<span class="flag warn">Provisional score: ' + Math.round(b.coverage * 100) + '% of your items analysed</span>');
-        flags.push('<span class="flag">' + plural(summary.selected, 'product', 'products') + ' in basket</span>');
-        var ticks = [[0, '0'], [30, '3'], [50, '5'], [65, '6.5'], [80, '8'], [100, '10']].map(function (t) {
-            return '<span style="left:' + t[0] + '%">' + t[1] + '</span>';
-        }).join('');
-        return '<section class="hero" style="--c:' + tone + '" aria-labelledby="heroT"><h2 id="heroT">Your basket health score</h2>' +
-            '<div class="hero-main"><div><div class="hero-num" role="img" aria-label="Basket health score ' + fmt(b.score) + ' out of 10"><strong>' + fmt(b.score) + '</strong><span>/ 10</span></div>' +
-            '<p class="hero-band">' + esc(b.band) + '</p></div>' +
-            '<div class="scale" aria-hidden="true"><div class="scale-track"><span class="marker" data-left="' + (b.score * 10).toFixed(1) + '"></span></div><div class="scale-ticks">' + ticks + '</div></div></div>' +
-            '<div class="hero-ribbon"><span class="ribbon">' + esc(b.classification.label) + '</span></div>' +
-            '<p class="hero-reason">' + esc(b.classification.reason) + '</p><div class="hero-flags">' + flags.join('') + '</div></section>';
+        var insights=basketInsights(b,review), good=insights.find(function(i){return i.tone==='good';}), bad=insights.find(function(i){return i.tone==='warn';});
+        var line=[good&&good.short,bad&&bad.short].filter(Boolean).join(' · ')||b.classification.reason;
+        var tone=heroTone(b.score);
+        return '<section class="ns-score-hero" aria-labelledby="heroT"><div class="ns-basket-ring" style="--score-p:'+Math.max(0,Math.min(100,b.score*10))+'%;--score-c:'+tone+'" role="img" aria-label="Basket health score '+fmt(b.score)+' out of 10"><div><strong>'+fmt(b.score)+'</strong><small>/10</small></div></div><div class="ns-score-copy"><h2 id="heroT">Basket health score</h2><h3>'+esc(b.band)+'</h3><p class="ns-score-class">'+esc(b.classification.label)+'</p><p>'+esc(line)+'</p><div class="hero-flags"><span class="flag">'+plural(summary.selected,'product','products')+'</span><span class="flag">Reliability: '+esc(b.reliability)+'</span>'+(b.provisional?'<span class="flag warn">Provisional · '+Math.round(b.coverage*100)+'% analysed</span>':'')+'</div><details class="ns-report-detail"><summary>Score explanation</summary><p>'+esc(b.classification.reason)+'</p></details></div></section>';
     }
     function animateRings() {                      // slides the score marker to its position
         requestAnimationFrame(function () { requestAnimationFrame(function () {
             $$('.scale .marker').forEach(function (m) { m.style.left = m.getAttribute('data-left') + '%'; });
         }); });
     }
-    function statsHtml(b, products) {
+    function statsHtml(b, products, review) {
         if (!b.available) return '';
-        var n = products.filter(function (p) { return p.status === 'ok'; }).length;
-        var defs = [['energy', 'Calories', 'kcal', 0], ['sugar', 'Sugar', 'g', 1], ['satfat', 'Saturated fat', 'g', 1], ['sodium', 'Sodium', 'mg', 0],
-                    ['protein', 'Protein', 'g', 1], ['fibre', 'Fibre', 'g', 1], ['carbs', 'Carbohydrates', 'g', 1], ['fat', 'Total fat', 'g', 1]];
-        var cards = defs.map(function (d) {
-            var key = d[0], v = b.totals[key], pct = b.reference_percent[key] || 0, cov = b.totals_covered[key] || 0;
-            return '<div class="stat"><p class="stat-k">' + d[1] + '</p><p class="stat-v">' + fmt(v, d[3]) + '<small>' + d[2] + '</small></p>' +
-                '<div class="pbar ' + ratioClass(key, pct) + '"><i style="width:' + Math.min(100, pct) + '%"></i></div>' +
-                '<p class="stat-n">' + fmt(pct, 0) + '% of a daily reference' + (cov < n ? '. Not listed on every label.' : '') + '</p></div>';
+        var n=products.filter(function(p){return p.status==='ok';}).length;
+        var defs=[['energy','Calories','kcal',0],['sugar','Sugar','g',1],['satfat','Saturated fat','g',1],['sodium','Sodium','mg',0],['protein','Protein','g',1],['fibre','Fibre','g',1],['carbs','Carbohydrates','g',1],['fat','Total fat','g',1]];
+        var cards=defs.map(function(d){var key=d[0],v=b.totals[key],pct=b.reference_percent[key]||0,cov=b.totals_covered[key]||0;
+            return '<div class="stat"><p class="stat-k">'+d[1]+'</p><p class="stat-v">'+(cov?fmt(v,d[3]):'—')+'<small>'+d[2]+'</small></p><div class="pbar '+ratioClass(key,pct)+'"><i style="width:'+Math.min(100,pct)+'%"></i></div><p class="stat-n">'+(cov?fmt(pct,0)+'% of a daily reference':'Not listed')+(cov&&cov<n?' · Partial data':'')+'</p></div>';
         }).join('');
-        var idx = {}; products.forEach(function (p, i) { idx[p.name] = PALETTE[i % PALETTE.length]; });
-        var src = [['sugar', 'Where the sugar comes from'], ['satfat', 'Where the saturated fat comes from'], ['sodium', 'Where the sodium comes from']].map(function (s) {
-            var list = (b.contributions[s[0]] || []).filter(function (c) { return c.amount > 0; });
-            if (!list.length) return '';
-            return '<div class="source"><h3>' + s[1] + '</h3><div class="stack" role="img" aria-label="' + esc(s[1] + ': ' + list.map(function (c) { return c.name + ' ' + fmt(c.share, 0) + '%'; }).join(', ')) + '">' +
-                list.map(function (c) { return '<i style="width:' + c.share + '%;background:' + (idx[c.name] || '#8795b6') + '" title="' + esc(c.name) + '"></i>'; }).join('') + '</div>' +
-                '<ul class="legend">' + list.map(function (c) { return '<li><i style="background:' + (idx[c.name] || '#8795b6') + '"></i>' + esc(c.name) + ' ' + fmt(c.share, 0) + '%</li>'; }).join('') + '</ul></div>';
+        var insights=basketInsights(b,review).map(function(i){return '<article class="ns-insight '+i.tone+'"><span class="ns-insight-icon" aria-hidden="true">'+(i.tone==='good'?'✓':i.tone==='warn'?'!':'·')+'</span><span class="ns-insight-name">'+esc(i.name)+'</span><strong>'+esc(i.status)+'</strong><small>'+esc(i.value)+'</small>'+(i.bar==null?'':'<div class="ns-insight-bar" aria-hidden="true"><i style="width:'+i.bar+'%"></i></div>')+'</article>';}).join('');
+        var idx=Object.create(null);products.forEach(function(p,i){idx[p.name]=PALETTE[i%PALETTE.length];});
+        var src=[['sugar','Sugar'],['satfat','Saturated fat'],['sodium','Sodium']].map(function(s){
+            var all=(b.contributions[s[0]]||[]).slice().sort(function(a,b){return b.share-a.share;}), list=all.filter(function(c){return c.amount>0;});
+            var top=list.slice(0,3).map(function(c){return {name:c.name,share:c.share,color:idx[c.name]||'#8795b6'};});
+            if(list.length>3)top.push({name:'Others',share:list.slice(3).reduce(function(t,c){return t+c.share;},0),color:'#b59c7b'});
+            function rows(items){return '<ul class="ns-contrib-list">'+items.map(function(c){return '<li><i style="background:'+(c.color||idx[c.name]||'#8795b6')+'"></i><span>'+esc(c.name)+'</span><b>'+fmt(c.share,1)+'%</b></li>';}).join('')+'</ul>';}
+            return '<article class="ns-contrib"><h3>'+s[1]+'</h3>'+(list.length?'<div class="stack" aria-hidden="true">'+top.map(function(c){return '<i style="width:'+Math.max(0,c.share)+'%;background:'+c.color+'"></i>';}).join('')+'</div>'+rows(top):'<p class="legend-note">No positive measured contribution.</p>')+(all.length?'<details class="ns-report-detail"><summary>All contributors ('+all.length+')</summary>'+rows(all)+'</details>':'')+'</article>';
         }).join('');
-        return '<section class="section" aria-labelledby="sumT"><h2 class="s-title" id="sumT">Nutritional summary</h2>' +
-            '<p class="s-sub">Totals for the servings in your basket: quantity \u00D7 the serving size printed on each label. Bars compare against a general 2,000 kcal day.</p>' +
-            '<div class="stats">' + cards + '</div><div class="sources">' + src + '</div></section>';
+        return '<section class="section ns-insights-section" aria-labelledby="sumT"><h2 class="s-title" id="sumT">Key insights</h2><p class="s-sub">Combined basket · per 100 g (see basis limitations below)</p><div class="ns-insights">'+insights+'</div><details class="ns-report-detail ns-report-panel"><summary>View detailed nutrition</summary><p class="s-sub">Estimated intake for selected servings, not whole packs. Bars use a general 2,000 kcal day.</p><div class="stats">'+cards+'</div></details></section><section class="section" aria-labelledby="srcT"><h2 class="s-title" id="srcT">Main contributors</h2><div class="ns-contrib-grid">'+src+'</div></section>';
     }
     function nutrientTable(p) {
         var sg = p.serving && p.serving.grams;
@@ -744,39 +755,23 @@
                 }).join('') + '</div><p>Longer bars are better. Sugar, saturated fat, sodium and energy lower the score; fibre and protein raise it.</p></div></details>');
         }
         var notes = (sc.notes || []).concat(p.warnings || []);
-        if (notes.length) info.push('<ul class="warn-list">' + notes.map(function (w) { return '<li>' + esc(w) + '</li>'; }).join('') + '</ul>');
-        if (p.nutrients && p.nutrients.some(function (n) { return n.found; })) table = nutrientTable(p);
-        return '<article class="res' + (ok ? '' : ' bad') + '">' + head + '<div class="res-col" style="display:grid;gap:10px;align-content:start">' + info.join('') + '</div><div class="res-col">' + table + '</div></article>';
+        var warnings = notes.length ? '<details class="ns-report-detail ns-product-warnings"><summary>'+plural(notes.length,'label / scoring note','label / scoring notes')+' · check details</summary><ul class="warn-list">'+notes.map(function(w){return '<li>'+esc(w)+'</li>';}).join('')+'</ul></details>' : '';
+        if (p.nutrients && p.nutrients.some(function (n) { return n.found; })) table = '<details class="ns-disclosure"><summary>Full nutrition table</summary>' + nutrientTable(p) + '</details>';
+        table = '<div data-ns-nutrition></div>' + table;
+        var tags=p.classification&&p.classification.key!=='unknown' ? [p.classification.label].concat((p.classification.tags||[]).map(function(t){return ({sugar:'High sugar',fat:'High fat',sodium:'High sodium',calorie:'High calorie',protein:'Protein-rich'})[t];}).filter(Boolean)).slice(0,2) : [];
+        return '<article class="res ns-compact-product'+(ok?'':' bad')+'">'+head+(tags.length?'<div class="ns-product-tags">'+tags.map(function(t){return '<span>'+esc(t)+'</span>';}).join('')+'</div>':'')+(!ok?'<p class="ns-product-alert">Label incomplete or unavailable. Open details to retry.</p>':'')+(p.verification==='unverified'?'<p class="ns-product-alert">OCR only · verify against the label.</p>':'')+warnings+'<details class="ns-report-detail"'+(!ok?' open':'')+'><summary>View nutrition &amp; analysis</summary><div class="ns-product-details"><div class="res-col" style="display:grid;gap:10px;align-content:start">'+info.join('')+'</div><div class="res-col">'+table+'</div></div></details></article>';
     }
-    function recHtml(review, b) {
-        var out = '<section class="section rec" aria-labelledby="recT"><h2 class="s-title" id="recT">NutriScan Recommendations</h2>';
-        if (!b.available) return out + '<p class="rec-summary">' + esc(review.summary || b.reason) + '</p></section>';
-        function col(cls, title, items, none) {
-            return '<div class="col ' + cls + '"><h3>' + title + '</h3>' + (items.length ? '<ul>' + items.map(function (i) { return '<li>' + esc(i) + '</li>'; }).join('') + '</ul>' : '<p class="none">' + none + '</p>') + '</div>';
-        }
-        out += '<p class="s-sub" style="margin:0">General basket review</p><p class="rec-summary">' + esc(review.summary) + '</p>' +
-            '<div class="triple">' + col('good', 'What is good', review.good, 'No clear strengths yet.') +
-            col('improve', 'What to improve', review.improve, 'Nothing stands out.') +
-            col('balanced', 'Reasonably balanced', review.balanced, 'Nothing is clearly in the middle range.') + '</div>';
-        out += '<h3 class="s-title" style="font-size:24px;margin-top:10px">Healthier alternatives</h3>';
-        if (review.alternatives.length) {
-            out += '<p class="s-sub" style="margin:0">General food ideas based on what is in your basket. These are <b>not</b> scanned or verified products.</p><div class="alts">' +
-                review.alternatives.map(function (a) {
-                    return '<div class="alt"><span class="badge-general">General suggestion, not scanned</span><h3>' + esc(a.headline) + '</h3><ul>' +
-                        a.suggestions.map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('') + '</ul><p class="basis"><b>Why:</b> ' + esc(a.basis) + '</p></div>';
-                }).join('') + '</div>';
-        } else {
-            out += '<p class="s-sub" style="margin:0">Nothing in this basket needs a swap. Nice work.</p>';
-        }
-        if (review.verified_alternatives && review.verified_alternatives.length) {
-            out += '<div><span class="badge-ver">Scanned in NutriScan</span><div class="verified">' + review.verified_alternatives.map(function (v) {
-                return '<div class="vcard">' + (v.image ? '<img src="' + esc(v.image) + '" alt="">' : '<div class="ph">\uD83D\uDED2</div>') +
-                    '<div><b>' + esc(v.name) + '</b><small>' + esc(v.brand) + ', ' + esc(v.classification) + ' (instead of ' + esc(v['for']) + ')</small></div><div class="pill-c good">' + v.score + '/100</div></div>';
-            }).join('') + '</div></div>';
-        } else {
-            out += '<p class="legend-note">Verified swaps from the NutriScan catalogue appear here once other products in the same category have been analysed.</p>';
-        }
-        return out + '</section>';
+    function recHtml(review,b) {
+        var out='<section class="section rec" aria-labelledby="recT"><h2 class="s-title" id="recT">Healthier alternatives</h2>';
+        if(!b.available)return out+'<p>'+esc(review.summary||b.reason)+'</p></section>';
+        var general=review.alternatives||[], verified=review.verified_alternatives||[];
+        function gen(a){var suggestions=a.suggestions||[];return '<article class="alt ns-swap"><span class="badge-general">General idea · not scanned</span><h3>'+esc(a.headline)+'</h3>'+(suggestions.length?'<p class="ns-swap-tip">'+esc(suggestions[0])+'</p>':'')+'<details class="ns-report-detail"><summary>Why this suggestion?</summary><ul>'+suggestions.map(function(s){return '<li>'+esc(s)+'</li>';}).join('')+'</ul><p class="basis">'+esc(a.basis)+'</p></details></article>';}
+        function ver(v){return '<article class="vcard ns-verified-swap">'+(v.image?'<img src="'+esc(v.image)+'" alt="" loading="lazy">':'')+'<div><span class="badge-ver">Previously analysed</span><small>Instead of '+esc(v['for'])+'</small><b>'+esc(v.name)+'</b><small>'+esc(v.brand)+' · '+esc(v.classification)+'</small></div><span class="pill-c good">'+fmt(v.score)+'/100</span></article>';}
+        var combined=verified.map(ver).concat(general.map(gen));
+        if(!combined.length)out+='<p class="s-sub">No alternative suggested for the available data.</p>';
+        else out+='<div class="ns-swap-grid">'+combined.slice(0,3).join('')+'</div>'+(combined.length>3?'<details class="ns-report-detail ns-report-panel"><summary>View more alternatives ('+(combined.length-3)+')</summary><div class="ns-swap-grid">'+combined.slice(3).join('')+'</div></details>':'');
+        function findings(title,items){return '<h4>'+title+'</h4><ul>'+((items||[]).map(function(x){return '<li>'+esc(x)+'</li>';}).join('')||'<li>No additional findings.</li>')+'</ul>';}
+        return out+'<details class="ns-report-detail ns-report-panel"><summary>Complete basket review</summary><p>'+esc(review.summary)+'</p>'+findings('What is good',review.good)+findings('What to improve',review.improve)+findings('Reasonably balanced',review.balanced)+(!verified.length?'<p class="legend-note">Verified swaps appear when other products in the same category have been analysed.</p>':'')+'</details></section>';
     }
     function howHtml(b) {
         if (!b.available) return '';
@@ -800,7 +795,7 @@
     function reportHtml(d) {
         var b = d.basket, s = d.summary, failed = s.failed_ids.length;
         var banner = failed && b.available ? '<div class="notice"><span><b>' + plural(failed, 'product', 'products') + ' could not be analysed</b> and ' + (failed === 1 ? 'is' : 'are') + ' not in the score. Retry below.</span><button type="button" data-act="retry-failed">Retry</button></div>' : '';
-        return '<div class="report">' + heroHtml(b, s) + banner + statsHtml(b, d.products) +
+        return '<div class="report">' + heroHtml(b, s, d.review) + banner + ((b.limitations||[]).length ? '<aside class="ns-report-warnings"><strong>Data limitations · check labels</strong><p>'+esc(b.limitations[0])+'</p>'+(b.limitations.length>1?'<details class="ns-report-detail"><summary>View all '+b.limitations.length+' limitations</summary><ul>'+b.limitations.map(function(l){return '<li>'+esc(l)+'</li>';}).join('')+'</ul></details>':'')+'</aside>' : '') + statsHtml(b, d.products, d.review) +
             '<section class="section" aria-labelledby="resT"><h2 class="s-title" id="resT">Individual product analysis</h2><p class="s-sub">' + plural(s.analysed, 'product', 'products') + ' analysed of ' + s.selected + '. Each score is out of 100.</p>' +
             '<div class="results">' + d.products.map(resultHtml).join('') + '</div></section>' +
             recHtml(d.review, b) + howHtml(b) +
@@ -896,6 +891,11 @@
         if (!bound) { bind(); bound = true; }
         state.categories=OFF_CATS.slice().sort(); restorePages();
         state.basket=loadBasket(); saveBasket(); renderChips(); onBasketChanged(); resetRemote(0);
+        var addId=new URLSearchParams(location.search).get('add');
+        if(/^off-[0-9]{4,24}$/.test(addId||'')){
+            var clean=new URL(location.href); clean.searchParams.delete('add'); history.replaceState(null,'',clean);
+            api('/api/basket/off/product/'+encodeURIComponent(addId)).then(function(p){state.byId[p.id]=p;setQty(p.id,qty(p.id)+1);}).catch(function(){toast('Could not load this product. Search for it in the catalogue.');});
+        }
         // Catalogue, basket and controls are independent of OCR engine status.
         api(API.status).catch(function(){return null;}).then(function(st){
             state.status=st;

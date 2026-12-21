@@ -1,8 +1,36 @@
+# Environment variables and private credentials
+.env
+.env.*
+!.env.example
+
+# Database and private user data
+instance/
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-*
+*.sqlite
+
+# Python cache
 __pycache__/
 *.pyc
-basket_cache/
-detect_debug/
-.env
+*.pyo
+
+# Virtual environments
 .venv/
 venv/
+
+# NutriScanner cache and debug files
+basket_cache/
+detect_debug/
+
+# Vercel
 .vercel/
+
+# Temporary files
+*.log
+*.tmp
+
+# Operating system files
+.DS_Store
+Thumbs.db

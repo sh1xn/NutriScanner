@@ -8,6 +8,11 @@ import cv2
 import numpy as np
 import pytesseract
 from flask import Flask, jsonify, render_template_string, request
+from dotenv import load_dotenv
+import nutri_accounts
+import basket_scoring
+from nutri_serving import scanner_nutrition
+load_dotenv()
 
 app = Flask(__name__, static_folder="public/static", static_url_path="/static")
 
@@ -25,16 +30,19 @@ HTML = """
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;800;900&family=DM+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/static/scanner.css">
 <link rel="stylesheet" href="/static/brand.css">
+<link rel="stylesheet" href="/static/nutri_upgrade.css">
+<script src="/static/nutri_upgrade.js"></script>
 </head>
 <body id="top">
 <div id="loadingBar" aria-hidden="true"><div class="progress"></div></div>
 
-<header class="brand-hero" id="home"><div class="hero-food" aria-hidden="true"><img src="/static/assets/images/bakery.webp" alt="" class="food f0" fetchpriority="high" decoding="async"><img src="/static/assets/images/fruit.webp" alt="" class="food f1" fetchpriority="high" decoding="async"><img src="/static/assets/images/avocado.webp" alt="" class="food f2" fetchpriority="high" decoding="async"><img src="/static/assets/images/vegetables.webp" alt="" class="food f3" fetchpriority="high" decoding="async"><img src="/static/assets/images/snack.webp" alt="" class="food f4" fetchpriority="high" decoding="async"><img src="/static/assets/images/chocolate.webp" alt="" class="food f5" fetchpriority="high" decoding="async"></div><nav class="brand-nav" aria-label="Main navigation"><a class="wordmark" href="#top" aria-label="NutriScanner home">nutri<span>scanner</span><i aria-hidden="true"></i></a><div class="nav-pills"><a href="#top">Home</a><a href="#scannerSection" data-scan-entry>Scan</a><a href="/basket">Smart Basket</a><a href="#about">About</a></div><a class="cart-link" href="/basket" aria-label="Smart Basket"><svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 4h2l2.5 11h11L21 7H6"/><circle cx="9" cy="20" r="1"/><circle cx="18" cy="20" r="1"/></svg></a></nav><div class="hero-copy"><p class="hero-kicker">NUTRISCANNER <span> / </span> FOOD INTELLIGENCE</p><h1>KNOW WHAT YOU EAT.<br>OWN WHAT YOU CHOOSE.</h1><p class="hero-desc">Go beyond the packaging. Decode ingredients, discover nutritional insights, and make smarter food choices with NutriScanner.</p><a class="brand-cta" href="#scannerSection" data-scan-entry>SCAN PRODUCT LABEL <span aria-hidden="true">↓</span></a></div><div class="hero-bottom"><span>REAL FOOD. REAL FACTS.</span><span>01 / THE LABEL IS JUST THE BEGINNING</span></div></header>
+{% include 'nutri_nav.html' %}
+<header class="brand-hero" id="home"><div class="hero-food" aria-hidden="true"><img src="/static/assets/images/bakery.webp" alt="" class="food f0" fetchpriority="high" decoding="async"><img src="/static/assets/images/fruit.webp" alt="" class="food f1" fetchpriority="high" decoding="async"><img src="/static/assets/images/avocado.webp" alt="" class="food f2" fetchpriority="high" decoding="async"><img src="/static/assets/images/vegetables.webp" alt="" class="food f3" fetchpriority="high" decoding="async"><img src="/static/assets/images/snack.webp" alt="" class="food f4" fetchpriority="high" decoding="async"><img src="/static/assets/images/chocolate.webp" alt="" class="food f5" fetchpriority="high" decoding="async"></div><nav class="brand-nav" aria-label="Main navigation"><a class="wordmark" href="#top" aria-label="NutriScanner home">nutri<span>scanner</span><i aria-hidden="true"></i></a></nav><div class="hero-copy"><p class="hero-kicker">NUTRISCANNER <span> / </span> FOOD INTELLIGENCE</p><h1>KNOW WHAT YOU EAT.<br>OWN WHAT YOU CHOOSE.</h1><p class="hero-desc">Scan labels. Shop smarter.</p><a class="brand-cta" href="#scannerSection" data-scan-entry>SCAN PRODUCT LABEL <span aria-hidden="true">↓</span></a></div><div class="hero-bottom"><span>REAL FOOD. REAL FACTS.</span><span>01 / THE LABEL IS JUST THE BEGINNING</span></div></header>
 <main class="scanner-main">
 <div id="scanProgressStatus" class="scan-status" role="status" aria-live="polite">Connecting to AI and analyzing the nutrition label…</div>
 <div class="layout">
 <section class="card" id="scannerSection">
-    <div class="section-intro"><span class="sticker">SCAN &amp; DISCOVER</span><h2>THE TRUTH BEHIND<br> YOUR FOOD.</h2><p>Point your camera at the nutrition table to uncover what is inside.</p></div><div class="scanner-console"><div class="console-top"><span class="console-kicker">01 / LIVE CAMERA SCANNER</span><span class="console-dot">LIVE VIEW</span></div>
+    <div class="section-intro"><span class="sticker">SCAN &amp; DISCOVER</span><h2>Scan a label</h2><p>Point at the nutrition table.</p></div><div class="scanner-console"><div class="console-top"><span class="console-kicker">01 / LIVE CAMERA SCANNER</span><span class="console-dot">LIVE VIEW</span></div>
     <div class="video-stage" id="videoStage">
         <video id="cameraVideo" autoplay playsinline muted aria-label="Live camera feed"></video>
         <canvas id="detectOverlay" aria-hidden="true"></canvas>
@@ -45,19 +53,19 @@ HTML = """
         <label class="toggle" id="autoScanLabel"><input type="checkbox" id="autoScanToggle" checked><span class="track"></span><span>Auto-scan when steady</span></label>
     </div>
     <p class="status" id="status">Select Start camera when you are ready.</p><button id="startCameraBtn" type="button" data-camera-start>Start camera</button>
-    <button onclick="openCropTool()">Capture frame &amp; crop label</button>
-    <button class="secondary" onclick="scanFullFrame()">Scan full frame</button>
+    <button onclick="openCropTool()">Crop label</button>
+    <button class="secondary" onclick="scanFullFrame()">Scan frame</button>
     <button class="secondary" onclick="location.hash='scannerSection'; location.reload()">Restart feed</button>
     <button class="secondary" id="scanDetectedBtn" onclick="scanDetectedNow()" disabled>Scan detected label</button>
-    <p class="status">For best results, fill the frame with the nutrition table, keep it flat, and avoid glare. Use “Capture frame &amp; crop label” to select just the table.</p>
+    <p class="status">Keep the label flat and avoid glare.</p>
 </div></section>
 <section class="card" id="dashboardSection">
-    <div class="section-intro"><span class="sticker">THE BREAKDOWN</span><h2>GOOD TO KNOW.</h2></div><h3 class="dash-caption">Nutrition dashboard</h3>
+    <div class="section-intro"><span class="sticker">YOUR RESULTS</span><h2>Nutrition</h2></div>
     <p class="status">Values are extracted from the visible label. Always verify them against the original packaging.</p>
     <div class="score-panel" id="scorePanel" hidden></div>
-    <div class="metrics" id="dynamicMetrics">
+    <div id="ns-current-nutrition"></div><p id="ns-scan-save" class="ns-scan-save" aria-live="polite"></p><details class="ns-disclosure"><summary>Original label readings</summary><div class="metrics" id="dynamicMetrics">
         <div class="empty-state">Scan a nutrition label to display the readings found on that package. Each scan replaces these cards with the new label's contents.</div>
-    </div>
+    </div></details>
 </section>
 </div>
 </main>
@@ -339,7 +347,7 @@ function setScanLoading(isLoading) {
 async function sendScanRequest(formData, options = {}) {
     setScanLoading(true);
     try {
-        const response = await fetch("/scan", {method: "POST", body: formData});
+        const response = await fetch("/scan", {method: "POST", body: formData, headers: NutriAccount.headers()});
         let data;
         try {
             data = await response.json();
@@ -356,6 +364,12 @@ async function sendScanRequest(formData, options = {}) {
         }
         renderDynamicDashboard(data.rows || [], data.category || null);
         renderScorePanel(data.score || null);
+        NutriServing.render(document.getElementById("ns-current-nutrition"), data.nutrition);
+        const saveMsg = document.getElementById("ns-scan-save");
+        saveMsg.replaceChildren();
+        if (data.history_id) { const a = document.createElement("a"); a.href = "/history/" + encodeURIComponent(data.history_id); a.textContent = "Saved to history"; saveMsg.append(a); }
+        else if (document.querySelector('meta[name="ns-authenticated"]').content === "1") saveMsg.textContent = "This result was not saved. You can still view it here.";
+        else { const a = document.createElement("a"); a.href = "/account/login"; a.textContent = "Log in to save future scans"; saveMsg.append(a); }
         setStatus(data.error || "Scan complete. Please verify the extracted text against the package.");
         document.getElementById("dashboardSection").scrollIntoView({behavior: "smooth", block: "start"});
         return Array.isArray(data.rows) && data.rows.length > 0;
@@ -891,7 +905,10 @@ function renderScorePanel(score) {
             strip.appendChild(cell);
         });
         gaugeWrap.appendChild(strip);
-        body.append(gaugeWrap, buildBreakdown(score.components || []));
+        body.append(gaugeWrap);
+        const breakdown = mk("details", "ns-disclosure");
+        breakdown.append(mk("summary", null, "Score breakdown"), buildBreakdown(score.components || []));
+        body.append(breakdown);
         panel.appendChild(body);
 
         if (score.notes && score.notes.length) {
@@ -2390,6 +2407,34 @@ def detect():
         return jsonify({"found": False, "error": "Label detector failed — check the Python terminal."}), 500
 
 
+def _scan_response(payload, frame):
+    try:
+        payload["nutrition"] = scanner_nutrition(payload)
+        # Keep the original point tables and grading, but do not score an unconfirmed basis.
+        nutrition = payload["nutrition"]
+        if nutrition["basis_confirmed"]:
+            canonical = [{"label": x["label"], "value": f"{x['per100']:.8f} {x['unit']} per 100 {nutrition['unit']}"} for x in nutrition["items"] if x["per100"] is not None]
+            payload["score"] = safe_nutrition_score(canonical, "", "per 100 " + nutrition["unit"])
+            if nutrition["unit"] == "ml" and payload["score"].get("available"):
+                payload["score"].setdefault("notes", []).append("Existing general-food thresholds are used per 100 ml as an approximation; this is not a mass conversion or beverage-specific score.")
+        elif payload.get("rows"):
+            payload["score"] = {"available": False, "reason": "A confirmed per-100 basis is needed for a comparable score."}
+        if payload.get("rows") and (nutrition["items"] or any(basket_scoring.map_label(str(r.get('label',''))) for r in payload['rows'])):
+            # A bounded thumbnail of the submitted label only; no external storage needed.
+            thumbnail = None
+            if nutri_accounts.user():
+                h, w = frame.shape[:2]
+                factor = min(1.0, 360.0 / max(h, w))
+                small = cv2.resize(frame, (max(1, int(w*factor)), max(1, int(h*factor)))) if factor < 1 else frame
+                ok, jpg = cv2.imencode(".jpg", small, [int(cv2.IMWRITE_JPEG_QUALITY), 65])
+                if ok and len(jpg) <= 120000:
+                    thumbnail = base64.b64encode(jpg.tobytes()).decode("ascii")
+            payload["history_id"] = nutri_accounts.save_scan(payload, thumbnail)
+    except Exception:
+        app.logger.exception("Serving presentation or history could not be saved")
+    return jsonify(payload)
+
+
 @app.route("/scan", methods=["POST"])
 def scan():
     # The browser sends the captured crop (recommended) or the full camera frame.
@@ -2444,7 +2489,7 @@ def scan():
         else:
             error = "AI scan complete. Please verify all values against the original packaging."
 
-        return jsonify({
+        return _scan_response({
             "text": full_text,
             "rows": rows,
             "ai_used": True,
@@ -2453,7 +2498,7 @@ def scan():
             "category": ai_result["category"],
             "score": safe_nutrition_score(rows, ai_result["serving_size"], full_text),
             "error": error,
-        })
+        }, frame)
 
     except Exception as exc:
         print("Groq analysis failed; using OCR fallback:", exc)
@@ -2462,14 +2507,14 @@ def scan():
         if not os.environ.get("GROQ_API_KEY", "").strip():
             message = "Groq API key not configured; showing OCR-only results. Set GROQ_API_KEY to enable AI."
         else:
-            message = f"AI scan failed; showing OCR-only results. {str(exc)[:300]}"
-        return jsonify({
+            message = "AI scan unavailable; showing OCR-only results. Please verify the label."
+        return _scan_response({
             "text": ocr_text,
             "rows": rows,
             "ai_used": False,
             "score": safe_nutrition_score(rows, "", ocr_text),
             "error": message if ocr_text else message + " No readable OCR text was found; try a tighter crop and better lighting.",
-        })
+        }, frame)
 
 
 # ---- Swiggy MCP OAuth 2.1 / PKCE (independent of scanner and basket) ----
@@ -2698,6 +2743,7 @@ def swiggy_auth_status():
 import sys as _sys
 import smart_basket
 smart_basket.register(app, scanner=_sys.modules[__name__])
+nutri_accounts.register(app)
 
 
 if __name__ == "__main__":

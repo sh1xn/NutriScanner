@@ -298,7 +298,7 @@ def _tagged_values(vtext, key):
 
 
 
-def extract_label(rows, serving_size="", context_text="", ocr_mode=False):
+def extract_label(rows, serving_size="", context_text="", ocr_mode=False, strict_basis=False):
     """
     Turn label rows into normalised nutrients.
 
@@ -310,7 +310,12 @@ def extract_label(rows, serving_size="", context_text="", ocr_mode=False):
     ctx = _clean_numbers((serving_size or "") + "\n" + (context_text or "") + "\n" +
                          "\n".join(f"{r.get('label', '')} {r.get('value', '')}" for r in rows)).lower()
     serving_g, serving_text = parse_serving(serving_size, ctx)
-    columns = detect_columns(ctx)
+    if strict_basis:
+        basis_ctx = _clean_numbers((context_text or "") + "\n" + "\n".join(f"{r.get('label','')} {r.get('value','')}" for r in rows)).lower()
+        basis_ctx = re.sub(r"(?m)^\s*(?:serving\s*size|1\s+serving\s*=|per\s+serving\s*[:=])[^\n]*", "", basis_ctx)
+        columns = detect_columns(basis_ctx)
+    else:
+        columns = detect_columns(ctx)
     warnings = []
 
     slots = {}   # key -> {column_kind: (value, upper_bound)}
@@ -420,6 +425,7 @@ def extract_label(rows, serving_size="", context_text="", ocr_mode=False):
     return {
         "nutrients": nutrients, "serving_g": serving_g, "serving_text": serving_text,
         "columns": [c if isinstance(c, str) else f"per {c[1]:g} g" for c in columns],
+        "printed_serving": {k: v["serving"] for k, v in slots.items() if "serving" in v},
         "basis_confirmed": bool(nutrients) and bool(bases),
         "warnings": warnings, "needs_verification": needs_verification, "unresolved": unresolved,
     }
