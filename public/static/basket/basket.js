@@ -900,7 +900,7 @@
         api(API.status).catch(function(){return null;}).then(function(st){
             state.status=st;
             if(st&&!st.ai_configured) showNotice('ai','<b>AI photo reader is off.</b> Digital nutrition facts still work. For difficult label photos, configure <code>GROQ_API_KEY</code> or use Tesseract OCR.');
-            if(st&&!st.tesseract) showNotice('tess','<b>Tesseract was not found.</b> Digital nutrition facts still work; install Tesseract for photo OCR.','error');
+            // if(st&&!st.tesseract) showNotice('tess','<b>Tesseract was not found.</b> Digital nutrition facts still work; install Tesseract for photo OCR.','error');
         });
     }
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
