@@ -2745,6 +2745,9 @@ import smart_basket
 smart_basket.register(app, scanner=_sys.modules[__name__])
 nutri_accounts.register(app)
 
+import nutri_mobile
+nutri_mobile.register(app)
+
 
 if __name__ == "__main__":
     app.run(debug=False, threaded=True)
